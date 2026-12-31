@@ -1,0 +1,10 @@
+echo "Running pre-commit checks..."
+
+echo "1/3 ESLint (staged TypeScript/React files)"
+npx lint-staged
+
+echo "2/3 TypeScript typecheck"
+npm run typecheck
+
+echo "3/3 Unit tests & coverage report"
+npm run test:coverage

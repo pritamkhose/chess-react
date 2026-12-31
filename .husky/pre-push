@@ -1,0 +1,10 @@
+echo "Running pre-push checks..."
+
+echo "1/3 ESLint (zero errors & warnings)"
+npm run lint
+
+echo "2/3 TypeScript typecheck"
+npm run typecheck
+
+echo "3/3 Unit tests & per-file coverage (>= 70%)"
+npm run test:coverage
