@@ -1,106 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
+import { getEvaluationMeta, getGameStatus, getMovePairs } from '../utils/chessHelpers'
 import './ChessGame.css'
-
-type StatusTone = 'neutral' | 'warning' | 'danger'
-
-type GameStatus = {
-  label: string
-  tone: StatusTone
-}
 
 type GameEndState = {
   type: 'checkmate' | 'draw' | null
   winner: 'White' | 'Black' | null
   message: string
-}
-
-const getGameStatus = (game: Chess): GameStatus => {
-  const turn = game.turn() === 'w' ? 'White' : 'Black'
-
-  if (game.isCheckmate()) {
-    return { label: `${turn} is checkmated.`, tone: 'danger' }
-  }
-
-  if (game.isStalemate()) {
-    return { label: 'Stalemate — draw.', tone: 'warning' }
-  }
-
-  if (game.isInsufficientMaterial()) {
-    return { label: 'Insufficient material — draw.', tone: 'warning' }
-  }
-
-  if (game.isThreefoldRepetition()) {
-    return { label: 'Threefold repetition — draw.', tone: 'warning' }
-  }
-
-  if (game.isDraw()) {
-    return { label: 'Draw by rule.', tone: 'warning' }
-  }
-
-  if (game.inCheck()) {
-    return { label: `${turn} is in check.`, tone: 'warning' }
-  }
-
-  return { label: `${turn} to move.`, tone: 'neutral' }
-}
-
-const getMovePairs = (history: string[]) => {
-  const pairs: string[][] = []
-
-  history.forEach((move, index) => {
-    if (index % 2 === 0) {
-      pairs.push([move])
-    } else {
-      pairs[pairs.length - 1].push(move)
-    }
-  })
-
-  return pairs
-}
-
-const getEvaluationMeta = (scoreText: string | null) => {
-  if (!scoreText) {
-    return {
-      label: 'No evaluation yet',
-      text: 'No evaluation yet',
-      percent: 50,
-      side: 'neutral' as const,
-    }
-  }
-
-  if (scoreText.startsWith('Mate')) {
-    const mateValue = Number(scoreText.replace('Mate ', ''))
-    const side = mateValue > 0 ? 'White' : 'Black'
-    return {
-      label: `${side} has a mating advantage`,
-      text: scoreText,
-      percent: mateValue > 0 ? 100 : 0,
-      side: side.toLowerCase() as 'white' | 'black',
-    }
-  }
-
-  const numericValue = Number.parseFloat(scoreText)
-  if (Number.isNaN(numericValue)) {
-    return {
-      label: 'No evaluation yet',
-      text: scoreText,
-      percent: 50,
-      side: 'neutral' as const,
-    }
-  }
-
-  const clamped = Math.max(-5, Math.min(5, numericValue))
-  const percent = ((clamped + 5) / 10) * 100
-  const side = numericValue > 0 ? 'white' : numericValue < 0 ? 'black' : 'neutral'
-
-  return {
-    label: numericValue > 0 ? `White advantage` : numericValue < 0 ? `Black advantage` : 'Equal position',
-    text: `${numericValue > 0 ? '+' : ''}${numericValue.toFixed(2)}`,
-    percent,
-    side,
-  }
 }
 
 function ChessGame() {
@@ -493,8 +400,20 @@ function ChessGame() {
   }, [lastMoveStyles, legalMoveStyles, bestEngineMoveStyles, selectedSquare])
 
   const applyMove = useCallback((from: Square, to: Square) => {
-    const nextGame = new Chess(game.fen())
-    const move = nextGame.move({ from, to, promotion: 'q' })
+    const nextGame = new Chess()
+    const pgn = game.pgn()
+    if (pgn) {
+      nextGame.loadPgn(pgn)
+    } else {
+      nextGame.load(game.fen())
+    }
+
+    let move
+    try {
+      move = nextGame.move({ from, to, promotion: 'q' })
+    } catch {
+      return false
+    }
 
     if (!move) {
       return false
@@ -581,7 +500,12 @@ function ChessGame() {
 
   const undoLastMove = () => {
     resetEngineState()
-    const nextGame = new Chess(game.fen())
+    const nextGame = new Chess()
+    const pgn = game.pgn()
+    if (!pgn) {
+      return
+    }
+    nextGame.loadPgn(pgn)
     const undoneMove = nextGame.undo()
 
     if (!undoneMove) {
