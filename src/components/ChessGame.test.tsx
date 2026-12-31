@@ -362,11 +362,110 @@ describe('ChessGame', () => {
     expect(screen.getByText('It is a draw!')).toBeInTheDocument()
     expect(screen.getByText('🤝 Draw')).toBeInTheDocument()
 
-    // Window resize adjusts board width
+    // Window resize adjusts board width across mobile, tablet, and desktop
     act(() => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 })
       window.dispatchEvent(new Event('resize'))
     })
     expect(latestBoardOptions!.boardStyle.width).toBe(368)
+
+    act(() => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 820 })
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(latestBoardOptions!.boardStyle.width).toBe(580)
+
+    act(() => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(latestBoardOptions!.boardStyle.width).toBe(600)
+  })
+
+  it('switches mobile sidebar tabs cleanly', async () => {
+    const user = userEvent.setup()
+    render(<ChessGame />)
+
+    const engineTab = screen.getByRole('button', { name: 'Engine' })
+    const movesTab = screen.getByRole('button', { name: /^Moves \(0\)$/ })
+    const pgnTab = screen.getByRole('button', { name: 'PGN' })
+
+    expect(engineTab).toHaveAttribute('aria-pressed', 'true')
+    expect(movesTab).toHaveAttribute('aria-pressed', 'false')
+    expect(pgnTab).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(movesTab)
+    expect(movesTab).toHaveAttribute('aria-pressed', 'true')
+    expect(engineTab).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(pgnTab)
+    expect(pgnTab).toHaveAttribute('aria-pressed', 'true')
+    expect(movesTab).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(engineTab)
+    expect(engineTab).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('shows percentage progress on evaluation bar and updates on each move', async () => {
+    const user = userEvent.setup()
+    render(<ChessGame />)
+    initEngine()
+    const worker = getWorker()
+
+    // Switch to Local mode -> triggers auto-eval for starting position
+    await user.click(screen.getByRole('button', { name: 'Switch to Local mode' }))
+    expect(screen.getByRole('progressbar', { name: 'Position evaluation progress' })).toHaveAttribute('aria-valuenow', '50')
+    expect(screen.getByText('Evaluating…')).toBeInTheDocument()
+
+    // White advantage +1.50 -> White 65% / Black 35%
+    act(() => {
+      worker.emitMessage('info depth 10 score cp 150 pv e2e4')
+    })
+    expect(screen.getByText('+1.50')).toBeInTheDocument()
+    expect(screen.getByText('White 65%')).toBeInTheDocument()
+    expect(screen.getByText('Black 35%')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Position evaluation progress' })).toHaveAttribute('aria-valuenow', '65')
+
+    // Play White move -> now Black to move; auto-eval fires again in Local mode
+    dropPiece('e2', 'e4')
+    expect(worker.postMessage).toHaveBeenCalledWith(expect.stringContaining('position fen rnbqkbnr/pppppppp/8/8/4P3'))
+
+    // Stockfish reports +200cp from Black's perspective -> normalized to -2.00 (White 30% / Black 70%)
+    act(() => {
+      worker.emitMessage('info depth 10 score cp 200 pv e7e5')
+    })
+    expect(screen.getAllByText('-2.00')).toHaveLength(2)
+    expect(screen.getByText('White 30%')).toBeInTheDocument()
+    expect(screen.getByText('Black 70%')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Position evaluation progress' })).toHaveAttribute('aria-valuenow', '30')
+
+    // Switch back to AI mode (AI plays Black): after AI plays bestmove, eval is preserved
+    await user.click(screen.getByRole('button', { name: 'Switch to AI mode' }))
+    act(() => {
+      worker.emitMessage('bestmove e7e5')
+    })
+    expect(screen.getAllByText('-2.00')).toHaveLength(2)
+    expect(screen.getByText('White 30%')).toBeInTheDocument()
+    expect(screen.getByText('Black 70%')).toBeInTheDocument()
+  })
+
+  it('toggles between dark and light themes and persists preference', async () => {
+    window.localStorage.removeItem('chess-theme')
+    const user = userEvent.setup()
+    render(<ChessGame />)
+
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    const toggle = screen.getByRole('button', { name: 'Switch to light mode' })
+    expect(toggle).toHaveTextContent('Light mode')
+
+    await user.click(toggle)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(window.localStorage.getItem('chess-theme')).toBe('light')
+    expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toHaveTextContent('Dark mode')
+
+    await user.click(screen.getByRole('button', { name: 'Switch to dark mode' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(window.localStorage.getItem('chess-theme')).toBe('dark')
   })
 })

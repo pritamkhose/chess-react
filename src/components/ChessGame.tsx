@@ -10,16 +10,46 @@ type GameEndState = {
   message: string
 }
 
+type MobileTab = 'engine' | 'moves' | 'pgn'
+type ThemeMode = 'dark' | 'light'
+
+const getInitialTheme = (): ThemeMode => {
+  if (typeof window === 'undefined') {
+    return 'dark'
+  }
+
+  try {
+    return window.localStorage?.getItem?.('chess-theme') === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
+const getResponsiveBoardWidth = (): number => {
+  if (typeof window === 'undefined') {
+    return 560
+  }
+
+  const width = window.innerWidth
+  const height = window.innerHeight
+
+  if (width > 960) {
+    return Math.min(600, Math.max(360, Math.min(width - 420, height - 200)))
+  }
+
+  if (width > 768) {
+    return Math.min(580, Math.max(320, width - 80))
+  }
+
+  return Math.min(560, Math.max(280, width - 32))
+}
+
 function ChessGame() {
   const [game, setGame] = useState(() => new Chess())
   const [moveHistory, setMoveHistory] = useState<string[]>([])
-  const [boardWidth, setBoardWidth] = useState(() => {
-    if (typeof window === 'undefined') {
-      return 560
-    }
-
-    return Math.min(620, Math.max(320, window.innerWidth > 768 ? 560 : window.innerWidth - 32))
-  })
+  const [boardWidth, setBoardWidth] = useState(getResponsiveBoardWidth)
+  const [mobileTab, setMobileTab] = useState<MobileTab>('engine')
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme)
 
   const [boardOrientation, setBoardOrientation] = useState<'white' | 'black'>('white')
   const [showCoordinates, setShowCoordinates] = useState(true)
@@ -52,7 +82,16 @@ function ChessGame() {
   const playModeRef = useRef(playMode)
   const aiColorRef = useRef(aiColor)
   const skillLevelRef = useRef(skillLevel)
-  const applyMoveRef = useRef<(from: Square, to: Square) => boolean>(() => false)
+  const applyMoveRef = useRef<(from: Square, to: Square, preserveEval?: boolean) => boolean>(() => false)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try {
+      window.localStorage?.setItem?.('chess-theme', theme)
+    } catch {
+      // Ignore storage errors (e.g., private browsing)
+    }
+  }, [theme])
 
   useEffect(() => {
     gameRef.current = game
@@ -117,7 +156,7 @@ function ChessGame() {
 
   useEffect(() => {
     const updateBoardWidth = () => {
-      setBoardWidth(Math.min(620, Math.max(320, window.innerWidth > 768 ? 560 : window.innerWidth - 32)))
+      setBoardWidth(getResponsiveBoardWidth())
     }
 
     updateBoardWidth()
@@ -129,7 +168,7 @@ function ChessGame() {
   }, [])
 
   useEffect(() => {
-    const worker = new Worker('/stockfish.js?v=2')
+    const worker = new Worker(`${import.meta.env.BASE_URL}stockfish.js?v=2`)
 
     worker.onmessage = (event: MessageEvent<string>) => {
       const line = event.data?.toString?.() ?? ''
@@ -165,15 +204,17 @@ function ChessGame() {
           setEngineDepth(Number(depthMatch[1]))
         }
 
+        const perspectiveSign = gameRef.current.turn() === 'w' ? 1 : -1
+
         if (scoreMatch) {
           const type = scoreMatch[1].toLowerCase()
-          const value = Number(scoreMatch[2])
+          const value = Number(scoreMatch[2]) * perspectiveSign
           setEngineScore(type === 'mate' ? `Mate ${value}` : `${(value / 100).toFixed(2)}`)
         }
 
         if (multipvMatch && pvMatch) {
           const lineNumber = Number(multipvMatch[1]) - 1
-          const value = scoreMatch ? Number(scoreMatch[2]) : 0
+          const value = scoreMatch ? Number(scoreMatch[2]) * perspectiveSign : 0
           const scoreText = scoreMatch ? (scoreMatch[1].toLowerCase() === 'mate' ? `Mate ${value}` : `${(value / 100).toFixed(2)}`) : '-'
           const nextLine = `#${lineNumber + 1} ${scoreText} ${pvMatch[1]}`
 
@@ -207,7 +248,7 @@ function ChessGame() {
           ) {
             const from = bestMove.slice(0, 2) as Square
             const to = bestMove.slice(2) as Square
-            applyMoveRef.current(from, to)
+            applyMoveRef.current(from, to, true)
             autoMoveRef.current = false
           }
         }
@@ -233,16 +274,22 @@ function ChessGame() {
   }, [])
 
   useEffect(() => {
-    if (!engineReady || playModeRef.current !== 'ai' || engineThinkingRef.current || game.isGameOver()) {
+    if (!engineReady || engineThinkingRef.current || game.isGameOver()) {
       return
     }
 
     const activeColor = game.turn() === 'w' ? 'white' : 'black'
-    if (activeColor === aiColorRef.current) {
+    if (playModeRef.current === 'ai' && activeColor === aiColorRef.current) {
       startEngineSearch({
         depth: searchDepth,
         auto: true,
         message: `${aiColorRef.current} engine is thinking...`,
+      })
+    } else if (playModeRef.current === 'local') {
+      startEngineSearch({
+        depth: Math.min(searchDepth, 10),
+        auto: false,
+        message: 'Evaluating position...',
       })
     }
   }, [game, engineReady, playMode, aiColor, searchDepth, startEngineSearch])
@@ -319,6 +366,9 @@ function ChessGame() {
   const status = useMemo(() => getGameStatus(game), [game])
   const movePairs = useMemo(() => getMovePairs(moveHistory), [moveHistory])
   const evaluationMeta = useMemo(() => getEvaluationMeta(engineScore), [engineScore])
+  const whiteEvalPercent = Math.round(evaluationMeta.percent)
+  const blackEvalPercent = 100 - whiteEvalPercent
+  const evalDisplayText = !engineScore && engineThinking ? 'Evaluating…' : evaluationMeta.text
   const turnLabel = game.turn() === 'w' ? 'White' : 'Black'
   const gameEndState = useMemo<GameEndState>(() => {
     if (game.isCheckmate()) {
@@ -399,7 +449,7 @@ function ChessGame() {
     }
   }, [lastMoveStyles, legalMoveStyles, bestEngineMoveStyles, selectedSquare])
 
-  const applyMove = useCallback((from: Square, to: Square) => {
+  const applyMove = useCallback((from: Square, to: Square, preserveEval = false) => {
     const nextGame = new Chess()
     const pgn = game.pgn()
     if (pgn) {
@@ -421,8 +471,10 @@ function ChessGame() {
 
     resetEngineState()
     setBestEngineMove(null)
-    setEngineScore(null)
-    setEngineDepth(0)
+    if (!preserveEval) {
+      setEngineScore(null)
+      setEngineDepth(0)
+    }
     setEngineLines([])
     setGame(nextGame)
     setMoveHistory((previous) => [...previous, move.san])
@@ -537,10 +589,14 @@ function ChessGame() {
   return (
     <div className="chess-game">
       <header className="game-header">
-        <div>
+        <div className="header-brand">
           <p className="eyebrow">React + chess.js + Stockfish</p>
-          <p className="subtitle">Local Chess Match with AI - Play against Stockfish or switch to two-player mode with analysis and engine-assisted hints.</p>
-          <p className="subtitle"><a href="https://github.com/pritamkhose/chess-react" target="_blank" rel="noopener noreferrer">GitHub - pritamkhose/chess-react</a></p>
+          <p className="subtitle">Play against Stockfish or switch to local two-player mode with live analysis and hints.</p>
+          <p className="subtitle">
+            <a className="repo-link" href="https://github.com/pritamkhose/chess-react" target="_blank" rel="noopener noreferrer">
+              GitHub - pritamkhose/chess-react
+            </a>
+          </p>
         </div>
 
         <div className="status-card">
@@ -593,23 +649,56 @@ function ChessGame() {
         </section>
 
         <aside className="sidebar">
-
           <div className="evaluation-card">
             <div className="evaluation-header">
               <span>Position eval</span>
-              <strong>{evaluationMeta.text}</strong>
+              <strong>{evalDisplayText}</strong>
             </div>
-            <div className="evaluation-bar-track">
-              <div className={`evaluation-bar-fill ${evaluationMeta.side}`} style={{ width: `${evaluationMeta.percent}%` }} />
+            <div
+              className="evaluation-bar-track"
+              role="progressbar"
+              aria-label="Position evaluation progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={whiteEvalPercent}
+            >
+              <div className={`evaluation-bar-fill ${evaluationMeta.side}`} style={{ width: `${whiteEvalPercent}%` }} />
             </div>
             <div className="evaluation-footer">
-              <span>Black</span>
+              <span>Black {blackEvalPercent}%</span>
               <span>{evaluationMeta.label}</span>
-              <span>White</span>
+              <span>White {whiteEvalPercent}%</span>
             </div>
           </div>
 
-          <div className="engine-card">
+          <nav className="mobile-tabs" aria-label="Sidebar sections">
+            <button
+              type="button"
+              className={mobileTab === 'engine' ? 'active' : ''}
+              aria-pressed={mobileTab === 'engine'}
+              onClick={() => setMobileTab('engine')}
+            >
+              Engine
+            </button>
+            <button
+              type="button"
+              className={mobileTab === 'moves' ? 'active' : ''}
+              aria-pressed={mobileTab === 'moves'}
+              onClick={() => setMobileTab('moves')}
+            >
+              Moves ({moveHistory.length})
+            </button>
+            <button
+              type="button"
+              className={mobileTab === 'pgn' ? 'active' : ''}
+              aria-pressed={mobileTab === 'pgn'}
+              onClick={() => setMobileTab('pgn')}
+            >
+              PGN
+            </button>
+          </nav>
+
+          <div className={`engine-card${mobileTab !== 'engine' ? ' mobile-hidden' : ''}`}>
             <div className="engine-card-row">
               <button type="button" className="toggle-button" onClick={() => setPlayMode((prev) => (prev === 'local' ? 'ai' : 'local'))}>
                 Switch to {playMode === 'local' ? 'AI mode' : 'Local mode'}
@@ -619,6 +708,15 @@ function ChessGame() {
                   AI as {aiColor === 'white' ? 'Black' : 'White'}
                 </button>
               )}
+              <button
+                type="button"
+                className="toggle-button theme-toggle"
+                aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                aria-pressed={theme === 'light'}
+                onClick={() => setTheme((previous) => (previous === 'dark' ? 'light' : 'dark'))}
+              >
+                {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+              </button>
             </div>
 
             <div className="engine-summary">
@@ -740,7 +838,7 @@ function ChessGame() {
             </button>
           </div>
 
-          <div className="panel-card">
+          <div className={`panel-card pgn-card${mobileTab !== 'pgn' ? ' mobile-hidden' : ''}`}>
             <h2>PGN Import / Export</h2>
             <textarea
               className="pgn-textarea"
@@ -759,7 +857,7 @@ function ChessGame() {
             </div>
           </div>
 
-          <div className="panel-card">
+          <div className={`panel-card moves-card${mobileTab !== 'moves' ? ' mobile-hidden' : ''}`}>
             <h2>Move History</h2>
             {movePairs.length > 0 ? (
               <div className="move-list">

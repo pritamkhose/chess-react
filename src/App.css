@@ -1,12 +1,22 @@
 .app-shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   width: 100%;
-  padding: 2rem;
+  max-width: 1380px;
+  margin-inline: auto;
+  padding:
+    max(1.25rem, env(safe-area-inset-top))
+    max(1.5rem, env(safe-area-inset-right))
+    max(1.5rem, env(safe-area-inset-bottom))
+    max(1.5rem, env(safe-area-inset-left));
   box-sizing: border-box;
 }
 
 @media (max-width: 640px) {
   .app-shell {
-    padding: 1rem;
+    padding:
+      max(0.75rem, env(safe-area-inset-top))
+      max(0.625rem, env(safe-area-inset-right))
+      max(1rem, env(safe-area-inset-bottom))
+      max(0.625rem, env(safe-area-inset-left));
   }
 }
