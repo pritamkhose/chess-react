@@ -12,6 +12,7 @@ dist
 dist-ssr
 coverage
 test-report
+jest-stare
 *.local
 
 # Editor directories and files

@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:report": "vitest run --coverage --reporter=verbose --reporter=html --outputFile.html=test-report/index.html",
+    "test:vite-report": "vitest run --coverage --reporter=verbose --reporter=html --outputFile.html=test-report/index.html",
+    "test:report": "vitest run --coverage --reporter=verbose --reporter=./src/test/jestStareReporter.ts",
     "check": "npm run lint && npm run typecheck && npm run test:coverage",
     "preview": "vite preview",
     "prepare": "husky"
@@ -54,6 +55,7 @@
     "eslint-plugin-react-refresh": "^0.5.3",
     "globals": "^17.6.0",
     "husky": "^9.1.7",
+    "jest-stare": "^2.5.3",
     "jsdom": "^29.1.1",
     "lint-staged": "^17.7.1",
     "typescript": "~6.0.2",

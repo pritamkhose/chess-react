@@ -43,15 +43,16 @@ jobs:
       - name: Run TypeScript typecheck
         run: npm run typecheck
 
-      - name: Run tests, coverage & generate HTML report
+      - name: Run tests, generate coverage, and build Jest Stare report
         run: npm run test:report
 
-      - name: Upload Vitest HTML report artifact
+      - name: Upload jest-stare test report artifact
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: vitest-html-report
-          path: test-report
+          name: jest-stare-report
+          path: jest-stare
+          if-no-files-found: warn
           retention-days: 5
 
       - name: Upload coverage report artifact
@@ -60,6 +61,7 @@ jobs:
         with:
           name: coverage-report
           path: coverage
+          if-no-files-found: warn
           retention-days: 5
 
   build:
